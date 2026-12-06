@@ -185,6 +185,12 @@ def test_no_module_writes_raw_audio_files() -> None:
     ``wave.open`` on a ``BytesIO``.  So instead of matching the write call, this
     asserts every ``wave.open`` target is a buffer variable — the actual
     property that decides whether audio can reach the disk.
+
+    Reads are allowed and must stay allowed: ``wake_fixtures.py`` opens the
+    committed fixture WAVs read-only, and a committed fixture is not user audio.
+    Only ``"wb"``/``"w"`` mode is a violation, so the mode is what this checks.
+    (An earlier version flagged the fixture reader, which would have pushed the
+    team toward keeping fixtures in memory and re-downloading models.)
     """
     pkg = Path(secrets_mgr.__file__).resolve().parent
     offenders: list[str] = []
@@ -194,16 +200,21 @@ def test_no_module_writes_raw_audio_files() -> None:
         re.compile(r"wavfile\.write\("),
         re.compile(r"wave\.open\(\s*['\"]"),  # wave.open("path.wav", "wb")
     )
-    for path in pkg.glob("*.py"):
+    # wave.open(<path>, "wb") or wave.open(str(p), "w") — a path AND a write mode.
+    path_write = re.compile(r"wave\.open\((?P<args>[^)]*)\)")
+    for path in pkg.rglob("*.py"):
         text = path.read_text(encoding="utf-8", errors="replace")
         for pat in file_writers:
             for m in pat.finditer(text):
                 line_start = text.rfind("\n", 0, m.start()) + 1
                 line = text[line_start : text.find("\n", m.start())]
                 offenders.append(f"{path.name}: {line.strip()}")
-        # Every wave.open(...) must open a buffer object, never a string path.
-        for m in re.finditer(r"wave\.open\(([^,)]+)", text):
-            target = m.group(1).strip()
+        for m in path_write.finditer(text):
+            args = m.group("args")
+            is_write = bool(re.search(r"['\"][wa]b?['\"]", args))
+            if not is_write:
+                continue
+            target = args.split(",")[0].strip()
             if "buf" not in target and "BytesIO" not in target:
                 offenders.append(f"{path.name}: wave.open({target!r}) may be a real file")
     assert not offenders, "audio written to a file path:\n" + "\n".join(offenders)

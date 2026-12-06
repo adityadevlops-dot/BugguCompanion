@@ -47,6 +47,16 @@ def _whisper_model_available(model_name: str) -> bool:
         return False
 
 
+def _whisper_model_path(model_name: str) -> str:
+    """Local directory of an already-downloaded wake model, or a plain name."""
+    try:
+        from faster_whisper.utils import download_model
+
+        return str(download_model(model_name, local_files_only=True))
+    except Exception:  # noqa: BLE001 - report the name, not a traceback
+        return model_name
+
+
 def _required_models() -> list[tuple[str, Path]]:
     """Every weight file the app looks for, with the name a human recognises.
 
@@ -154,27 +164,63 @@ def run_selftest() -> int:
         speech = np.zeros(0, dtype=np.float32)
         results.append(("4. Silero VAD", "FAIL", str(exc)))
 
-    # 5. Wake Word: local engine ladder (Porcupine -> offline Whisper) + regex
+    # 5. Wake Word: real decode of the committed fixtures through the real path.
+    #    Previously this layer only checked that a model file existed and ran a
+    #    regex, so "PASS" could be printed while the gate heard nothing.  It now
+    #    pushes five WAVs (2 positives, 3 negatives) frame-by-frame through
+    #    WhisperWakeGate with the real Silero VAD, and passes only when the
+    #    positives fire and the negatives do not.
     try:
-        porc_ok = bool(config.PICOVOICE_ACCESS_KEY and config.PORCUPINE_PPN_PATH.exists())
-        whisper_ok = _whisper_model_available(config.WAKE_WHISPER_MODEL)
-        regex_ok = all(
-            orchestrator._WAKE_REGEX.search(s.lower())
-            for s in ("Hi Buggu", "Hi Bugggu", "Hey Baggu")
-        )
-        if porc_ok:
-            gate_state = "Porcupine keyword file present"
-        elif whisper_ok:
-            gate_state = f"offline Whisper '{config.WAKE_WHISPER_MODEL}' (no key, no cloud)"
+        from . import wake_fixtures
+        from .wake.whisper_gate import WhisperWakeGate
+
+        missing = wake_fixtures.missing_fixtures()
+        if missing:
+            results.append(
+                (
+                    "5. Wake Word",
+                    "FAIL",
+                    "missing fixture(s): "
+                    + ", ".join(missing)
+                    + " — run python tools/make_wake_fixtures.py",
+                )
+            )
         else:
-            gate_state = "no local engine: orb click / hotkey only"
-        results.append((
-            "5. Wake Word",
-            "PASS" if (regex_ok and (porc_ok or whisper_ok)) else "FAIL",
-            f"{gate_state}; say 'Buggu' with no key press; strip regex={regex_ok}",
-        ))
+            gate = WhisperWakeGate(
+                model_name=config.WAKE_WHISPER_MODEL,
+                vad=dsp.SileroVADv5(str(config.SILERO_VAD_PATH)),
+                silence_end_sec=config.WAKE_WHISPER_SILENCE_END_SEC,
+            )
+            try:
+                if not gate.available:
+                    results.append(
+                        (
+                            "5. Wake Word",
+                            "FAIL",
+                            f"offline Whisper could not start ({gate.error}); "
+                            f"run python tools/fetch_models.py --check",
+                        )
+                    )
+                else:
+                    t0 = time.monotonic()
+                    replayed = wake_fixtures.run_fixtures(gate)
+                    wall = time.monotonic() - t0
+                    model_path = _whisper_model_path(config.WAKE_WHISPER_MODEL)
+                    passed = all(r.ok for r in replayed)
+                    detail = wake_fixtures.detail(
+                        replayed, f"whisper:{gate.model_name}", model_path
+                    )
+                    results.append(
+                        (
+                            "5. Wake Word",
+                            "PASS" if passed else "FAIL",
+                            f"{detail}; wall={wall:.1f}s",
+                        )
+                    )
+            finally:
+                gate.close()
     except Exception as exc:
-        results.append(("5. Wake Word", "FAIL", str(exc)))
+        results.append(("5. Wake Word", "FAIL", f"{type(exc).__name__}: {exc}"))
 
     # 6. STT
     try:

@@ -84,7 +84,11 @@ credentials.json
 *.dpapi
 
 # --- Audio / media artefacts -------------------------------------------------
+# No user audio is ever written (see tests/test_phase7_privacy_audit.py).
+# Exception below: the wake fixtures are synthetic SAPI speech, committed on
+# purpose so `--selftest` layer 5 can replay real audio without a mic or network.
 *.wav
+!assets/wake_fixtures/*.wav
 *.mp3
 *.ogg
 *.flac
