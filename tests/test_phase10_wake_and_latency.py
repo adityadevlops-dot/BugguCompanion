@@ -168,7 +168,11 @@ def test_wake_source_is_recorded_from_the_engine(monkeypatch) -> None:
     seg = dsp.Segmenter(vad=_FakeVad(), wake_gate=_Gate(), in_idle=True)
     events = seg.process(_frame())
     assert [e.type for e in events] == [dsp.EventType.WAKE_DETECTED]
-    assert events[0].payload == {"source": "whisper"}
+    # ``ts`` was added for wake -> earcon latency; the source is what this test
+    # is about, and the timestamp must be a real number the orchestrator can use.
+    payload = events[0].payload
+    assert payload["source"] == "whisper"
+    assert isinstance(payload["ts"], float) and payload["ts"] > 0
     assert metrics_sources == ["whisper"]
 
 

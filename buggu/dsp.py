@@ -238,7 +238,15 @@ class Segmenter:
                     self._wake_credit = True
                     self._start_capture(from_wake=True)
                     record_wake(source)
-                    return [Event(EventType.WAKE_DETECTED, payload={"source": source})]
+                    # ``ts`` lets the orchestrator measure wake -> acknowledgement
+                    # latency across the event queue, without guessing where the
+                    # wake happened.
+                    return [
+                        Event(
+                            EventType.WAKE_DETECTED,
+                            payload={"source": source, "ts": now},
+                        )
+                    ]
 
         # 2) Mic/speaking gate.
         if self._speaking_mode or not self._mic_gate_open:
@@ -436,6 +444,15 @@ class DSPWorker:
 
     def arm_wake(self, source: str = "hotkey") -> None:
         self._segmenter.arm_wake(source)
+
+    @property
+    def wake_gate(self):
+        """The live gate object (``None`` when the gate is disabled).
+
+        Exposed so startup reporting and offline tools can ask the engine what it
+        actually is, instead of re-deriving it from config and getting it wrong.
+        """
+        return self._wake_gate
 
     # ------------------------------------------------------------------ loop
     def _loop(self) -> None:

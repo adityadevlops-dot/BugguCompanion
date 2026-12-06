@@ -108,12 +108,29 @@ WAKE_WORDS = ("buggu", "hey buggu", "hi buggu", "hello buggu")
 # -> Win32 hotkey.  All three are local; none of them sends audio anywhere.
 ENABLE_WAKE_GATE = os.getenv("BUGGU_ENABLE_WAKE_GATE", "true").strip().lower() in ("1", "true", "yes")
 WAKE_ENGINE = (os.getenv("BUGGU_WAKE_ENGINE", "auto") or "auto").strip().lower()
-WAKE_WHISPER_MODEL = os.getenv("BUGGU_WAKE_WHISPER_MODEL", "base.en").strip() or "base.en"
 # Offline Whisper wake gate.  Whisper decodes a whole phrase (Silero decides the
-# boundaries), so the only knob that matters is how much trailing quiet makes a
-# phrase "finished".  0.55 s keeps "Hey Buggu" together without adding much lag.
+# boundaries), so the knob that matters is how much trailing quiet makes a phrase
+# "finished".
 WAKE_WHISPER_MODEL = os.getenv("BUGGU_WAKE_WHISPER_MODEL", "base.en").strip() or "base.en"
+# 0.55 s keeps "Hey Buggu" together without adding much lag.
 WAKE_WHISPER_SILENCE_END_SEC = float(os.getenv("BUGGU_WAKE_WHISPER_SILENCE_END_SEC", "0.55"))
+
+# Encoder threads for one wake decode.  0 = let faster-whisper decide (the
+# default, and what the app has always used).  This is the one MEASURED lever
+# that changes the cost profile on this laptop (base.en int8, 3 s window):
+#
+#   threads   wall      cpu      (docs/WAKE_GATE_MEASUREMENTS.json)
+#     1       1408 ms   1594 ms
+#     2        919 ms   2031 ms
+#     3        745 ms   2172 ms
+#     4        627 ms   2516 ms
+#
+# Fewer threads = less total CPU but a slower answer, so this is a trade-off and
+# not a free win.  Default stays 0 (auto) so wake latency does not regress
+# silently.  Note what does NOT help: decoding less audio per segment, because
+# Whisper pads every input to a 30 s window and one decode costs the same for
+# 0.5 s as for 31 s of audio.
+WAKE_WHISPER_CPU_THREADS = max(0, int(os.getenv("BUGGU_WAKE_CPU_THREADS", "0") or 0))
 WAKE_SENSITIVITY_AWAKE = float(os.getenv("BUGGU_WAKE_SENS_AWAKE", "0.55"))
 WAKE_SENSITIVITY_SLEEPING = float(os.getenv("BUGGU_WAKE_SENS_SLEEPING", "0.60"))
 WAKE_PRE_ROLL_MS = int(os.getenv("BUGGU_WAKE_PRE_ROLL_MS", "1500"))

@@ -316,8 +316,8 @@ class PCMAudioPlayer:
         await asyncio.gather(*(_load(p) for p in missing))
         LOG.info(f"TTS pre-cached {len(self._pcm_cache)} instant phrases")
 
-    async def play_wake_ack(self) -> float:
-        return await self.synthesize_and_enqueue("Yes, tell me!")
+    async def play_wake_ack(self, on_first_audio=None) -> float:
+        return await self.synthesize_and_enqueue("Yes, tell me!", on_first_audio=on_first_audio)
 
     async def play_thinking_filler(self) -> float:
         return await self.synthesize_and_enqueue("Haan, ek second.")

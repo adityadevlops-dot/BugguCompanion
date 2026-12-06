@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import threading
 import time
@@ -44,6 +45,58 @@ class UploadCause(str, Enum):
     IDLE_VAD = "idle_vad"
     SLEEP_VAD = "sleep_vad"
     OTHER = "other"
+
+
+def _fmt_pct(stats: dict[str, float], unit: str = "ms") -> str:
+    """Render a percentile dict as ``p50=â€¦ p95=â€¦ n=â€¦``; empty when no samples."""
+    if not stats:
+        return "no data"
+    return (
+        f"p50={stats['p50']:.0f}{unit} p95={stats['p95']:.0f}{unit} "
+        f"max={stats['max']:.0f}{unit} n={stats['count']:.0f}"
+    )
+
+
+def _format_wake_rows(snap: dict[str, Any]) -> list[str]:
+    """The wake-gate block shared by the live table and a persisted snapshot.
+
+    Kept as a module function so ``main.py --metrics`` (which reads a JSON
+    snapshot written up to a minute ago) and the in-process table cannot drift
+    apart again.
+    """
+    lines = [
+        f"wake_decode(1h)          {_fmt_pct(snap.get('wake_decode_ms_1h') or {})}",
+        f"wake_decode_cpu(1h)      {_fmt_pct(snap.get('wake_decode_cpu_pct_1h') or {}, '%')}",
+        f"wake_latency_fired(1h)   {_fmt_pct(snap.get('wake_latency_fired_ms_1h') or {})}",
+    ]
+    outcome = snap.get("wake_outcome_1h") or {}
+    if outcome:
+        fired = outcome.get("fired", 0)
+        rejected = outcome.get("rejected", 0)
+        total = fired + rejected
+        rate = 100.0 * fired / total if total else 0.0
+        lines.append(
+            f"wake_outcome(1h)         fired={fired:.0f} rejected={rejected:.0f} hit={rate:.0f}%"
+        )
+    else:
+        lines.append("wake_outcome(1h)         no data")
+    segments = snap.get("wake_segments_local_1h") or 0
+    uptime = float(snap.get("uptime_sec") or 0.0)
+    # The hourly rate is only meaningful once there is an hour to divide by.
+    per_hour = segments / (uptime / 3600.0) if uptime > 60 else segments
+    lines.append(
+        f"wake_segments(1h)        local={segments:.0f} decoded="
+        f"{snap.get('wake_segments_decoded_1h') or 0:.0f} "
+        f"skipped={snap.get('wake_segments_skipped_1h') or 0:.0f} "
+        f"rate={per_hour:.0f}/h"
+    )
+    without = snap.get("cloud_without_wake_1h") or {}
+    if without:
+        detail = ", ".join(f"{k}={v:.0f}" for k, v in sorted(without.items()))
+        lines.append(f"cloud_without_wake(1h)   {detail}")
+    else:
+        lines.append("cloud_without_wake(1h)   0")
+    return lines
 
 
 class MetricSeries:
@@ -126,6 +179,46 @@ class Metrics:
     def window_total(self, prefix: str, window: float = WINDOW_SEC) -> float:
         return sum(self.window_by_cause(prefix, window).values())
 
+    def percentiles(
+        self, prefix: str, window: float = WINDOW_SEC, now: Optional[float] = None
+    ) -> dict[str, float]:
+        """p50/p95/p99 plus count for a series of raw samples.
+
+        ``window_sum`` adds weights, which is right for seconds and counts but
+        useless for a distribution.  Latency needs the samples themselves.
+        Nearest-rank interpolation is used (no numpy dependency here) and the
+        result is empty when the window has no samples, so a table can say "no
+        data" instead of printing a confident 0 ms.
+        """
+        ts = time.monotonic() if now is None else now
+        cutoff = ts - window
+        with self._lock:
+            series = self._series.get(prefix)
+            if series is None:
+                return {}
+            with series._lock:
+                series._prune(ts, window)
+                values = sorted(w for t, w in series._events if t >= cutoff)
+        if not values:
+            return {}
+
+        def _rank(pct: float) -> float:
+            # Nearest-rank: ceil(pct * n) - 1, 0-based.  For 1..100 this gives
+            # p50=50, p95=95, p99=99, max=100, which is what the classic
+            # definition says.  Rounding to the nearest index biases every
+            # percentile upward by one sample.
+            idx = math.ceil(pct * len(values)) - 1
+            return round(values[min(len(values) - 1, max(0, idx))], 3)
+
+        return {
+            "count": float(len(values)),
+            "p50": _rank(0.50),
+            "p95": _rank(0.95),
+            "p99": _rank(0.99),
+            "mean": round(sum(values) / len(values), 3),
+            "max": round(values[-1], 3),
+        }
+
     def _group_total(self, prefix: str) -> dict[str, float]:
         out: dict[str, float] = {}
         for key, series in self._matching(prefix):
@@ -149,6 +242,59 @@ class Metrics:
     def record_wake_rejected(self, reason: DropReason) -> None:
         self.increment(f"wake_rejected_by:{reason.value}")
 
+    # ------------------------------------------------------ wake gate telemetry
+    def record_wake_decode(self, decode_ms: float, cpu_pct: float) -> None:
+        """One local Whisper decode: how long it took and how much CPU it used.
+
+        Both are recorded separately because they answer different questions.
+        ``decode_ms`` is what the user feels when they say the wake word
+        (latency); ``cpu_pct`` is whether the laptop fan spins (cost).
+        """
+        if decode_ms < 0:
+            return
+        self.increment("wake_decode_ms", float(decode_ms))
+        self.increment("wake_decode_cpu_pct", max(0.0, float(cpu_pct)))
+        self.increment("wake_decodes_total")
+
+    def record_wake_latency(self, source: str, latency_ms: float, *, fired: bool) -> None:
+        """End-to-end wake -> acknowledgement latency, plus hit/miss.
+
+        ``latency_ms`` is measured from the frame that opened the capture window
+        to the moment the acknowledgement audio starts, so it includes decode
+        time, event dispatch and any TTS queueing.
+        """
+        bucket = "wake_latency_fired_ms" if fired else "wake_latency_rejected_ms"
+        self.increment(bucket, max(0.0, float(latency_ms)))
+        self.increment(f"wake_outcome:{'fired' if fired else 'rejected'}")
+        self.increment(f"wake_outcome_by_source:{source or 'unknown'}:{'fired' if fired else 'rejected'}")
+
+    def record_wake_segment(self, seconds: float, *, submitted: bool) -> None:
+        """One VAD segment that reached the local wake gate.
+
+        This is the "segments per hour" denominator: it counts segments the gate
+        actually considered, not frames, because only a segment can cost a
+        decode.
+        """
+        self.increment("wake_segments_local")
+        if submitted:
+            self.increment("wake_segments_decoded")
+        else:
+            self.increment("wake_segments_skipped")
+        if seconds > 0:
+            self.increment("wake_segment_seconds", float(seconds))
+
+    def record_cloud_without_wake(self, cause: str, seconds: float) -> None:
+        """Audio that reached a cloud provider with no local wake match.
+
+        This counter must stay at zero for ``idle_vad``/``sleep_vad``: those are
+        exactly the two causes Phase 1 made impossible.  ``followup`` is not a
+        violation (the user is mid-conversation), so it is counted under its own
+        bucket and read separately.
+        """
+        self.increment(f"cloud_without_wake:{cause or 'unknown'}")
+        if seconds > 0:
+            self.increment(f"cloud_without_wake_seconds:{cause or 'unknown'}", float(seconds))
+
     def record_precloud_block(self, reason: DropReason, seconds: float = 0.0) -> None:
         """Audio discarded locally before any network call."""
         self.increment(f"precloud_blocked_by:{reason.value}")
@@ -167,7 +313,7 @@ class Metrics:
 
         Windows' ``[WinError 10053]`` is not exposed as ``exc.errno``; it only
         appears in the message, so it is parsed too.  Nothing but the class name
-        and a numeric code is recorded — never the message text (it can contain
+        and a numeric code is recorded â€” never the message text (it can contain
         a URL with a token).
         """
         errno = getattr(exc, "errno", None)
@@ -220,6 +366,34 @@ class Metrics:
                 "stt_retry_exhausted_1h": self._group_window("stt_retry_exhausted", window, now),
                 "stt_lang_repair_1h": self._group_window("stt_lang_repair", window, now),
                 "tool_miss_1h": round(self._series_for("tool_miss").window_sum(window, now), 3),
+                # --- wake gate telemetry -------------------------------------
+                "wake_decode_ms_1h": self.percentiles("wake_decode_ms", window, now),
+                "wake_decode_cpu_pct_1h": self.percentiles("wake_decode_cpu_pct", window, now),
+                "wake_decodes_1h": round(
+                    self._series_for("wake_decodes_total").window_sum(window, now), 3
+                ),
+                "wake_latency_fired_ms_1h": self.percentiles("wake_latency_fired_ms", window, now),
+                "wake_latency_rejected_ms_1h": self.percentiles(
+                    "wake_latency_rejected_ms", window, now
+                ),
+                "wake_outcome_1h": self._group_window("wake_outcome", window, now),
+                "wake_segments_local_1h": round(
+                    self._series_for("wake_segments_local").window_sum(window, now), 3
+                ),
+                "wake_segments_decoded_1h": round(
+                    self._series_for("wake_segments_decoded").window_sum(window, now), 3
+                ),
+                "wake_segments_skipped_1h": round(
+                    self._series_for("wake_segments_skipped").window_sum(window, now), 3
+                ),
+                "wake_segment_seconds_1h": round(
+                    self._series_for("wake_segment_seconds").window_sum(window, now), 3
+                ),
+                # Cloud audio that had no local wake behind it, by cause.
+                "cloud_without_wake_1h": self._group_window("cloud_without_wake", window, now),
+                "cloud_without_wake_seconds_1h": self._group_window(
+                    "cloud_without_wake_seconds", window, now
+                ),
             }
 
     def format_table(self, window: float = WINDOW_SEC) -> str:
@@ -246,6 +420,7 @@ class Metrics:
             for name, count in values.items():
                 lines.append(f"  - {name:<34} {count:8.0f}")
         lines.append(f"tool_miss(1h)            {snap['tool_miss_1h']:.0f}")
+        lines.extend(_format_wake_rows(snap))
         return "\n".join(lines)
 
     def to_json(self, window: float = WINDOW_SEC) -> str:
@@ -271,10 +446,12 @@ class Metrics:
     def log_snapshot(self) -> None:
         summary = self.snapshot()
         cloud = summary["cloud_audio_seconds_1h"]
+        decode = summary.get("wake_decode_ms_1h") or {}
         LOG.info(
             "METRICS|cloud_1h=%.1fs|by_cause=%s|wake_1h=%.0f|wake_rejected=%s|precloud_blocked=%s|"
             "stt_dropped=%s|stt_errors=%s|stt_repaired=%s|stt_exhausted=%s|stt_lang_repair=%s|"
-            "tool_miss=%.0f",
+            "tool_miss=%.0f|wake_decode_p50_ms=%.0f|wake_decode_p95_ms=%.0f|"
+            "wake_segments=%s|cloud_without_wake=%s",
             sum(cloud.values()),
             json.dumps(cloud, separators=(",", ":")),
             summary["wake_events_1h"],
@@ -286,6 +463,16 @@ class Metrics:
             json.dumps(summary.get("stt_retry_exhausted_1h") or {}, separators=(",", ":")),
             json.dumps(summary.get("stt_lang_repair_1h") or {}, separators=(",", ":")),
             summary["tool_miss_1h"],
+            decode.get("p50", 0.0),
+            decode.get("p95", 0.0),
+            json.dumps(
+                {
+                    "local": summary.get("wake_segments_local_1h", 0),
+                    "decoded": summary.get("wake_segments_decoded_1h", 0),
+                },
+                separators=(",", ":"),
+            ),
+            json.dumps(summary.get("cloud_without_wake_1h") or {}, separators=(",", ":")),
         )
 
     # -------------------------------------------------------------- exporter
@@ -333,6 +520,22 @@ def record_wake(source: str) -> None:
 
 def record_wake_rejected(reason: DropReason) -> None:
     METRICS.record_wake_rejected(reason)
+
+
+def record_wake_decode(decode_ms: float, cpu_pct: float) -> None:
+    METRICS.record_wake_decode(decode_ms, cpu_pct)
+
+
+def record_wake_latency(source: str, latency_ms: float, *, fired: bool) -> None:
+    METRICS.record_wake_latency(source, latency_ms, fired=fired)
+
+
+def record_wake_segment(seconds: float, *, submitted: bool) -> None:
+    METRICS.record_wake_segment(seconds, submitted=submitted)
+
+
+def record_cloud_without_wake(cause: str, seconds: float) -> None:
+    METRICS.record_cloud_without_wake(cause, seconds)
 
 
 def record_precloud_block(reason: DropReason, seconds: float = 0.0) -> None:
@@ -403,6 +606,7 @@ def format_snapshot_file(data: dict[str, Any]) -> str:
         for name, count in values.items():
             lines.append(f"  - {name:<34} {count:8.0f}")
     lines.append(f"tool_miss(1h)            {(data.get('tool_miss_1h') or 0):.0f}")
+    lines.extend(_format_wake_rows(data))
     return "\n".join(lines)
 
 

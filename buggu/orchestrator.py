@@ -127,6 +127,8 @@ class Orchestrator:
         self._quiet_mode = False
         self._budget_warning_pending = False
         self._reenroll_pending = False
+        self._pending_wake_ts: Optional[float] = None
+        self._pending_wake_source = "wake"
 
         self.audio_in = AudioInputStream()
         self.tts = PCMAudioPlayer()
@@ -354,7 +356,14 @@ class Orchestrator:
             await self._cancel_turn()
             self.turn_id += 1
             tid = self.turn_id
-            source = (ev.payload or {}).get("source", "wake") if isinstance(ev.payload, dict) else "wake"
+            payload = ev.payload or {}
+            source = payload.get("source", "wake") if isinstance(payload, dict) else "wake"
+            wake_ts = payload.get("ts") if isinstance(payload, dict) else None
+            # Time from the frame that produced the wake to the moment the
+            # acknowledgement is audible.  Recorded in _run_wake_ack, because
+            # everything before the first TTS sample is what the user feels.
+            self._pending_wake_ts = float(wake_ts) if isinstance(wake_ts, (int, float)) else time.monotonic()
+            self._pending_wake_source = source
             # A local keyword wakes Buggu without a key press; the reply must not
             # depend on the user pressing a hotkey afterwards.  Re-arm the capture
             # window here as well, because the engine's own arm may have expired
@@ -460,7 +469,23 @@ class Orchestrator:
             self.ducker.duck()
             self._transition(State.SPEAKING, "wake_ack", "Haan bolo!")
             if self.voice_enabled:
-                await self.tts.play_wake_ack()
+                # ``on_first_audio`` runs when the first acknowledgement sample is
+                # queued, which is the honest end of "wake -> earcon".
+                def _note_first_audio() -> None:
+                    wake_ts = getattr(self, "_pending_wake_ts", None)
+                    source = getattr(self, "_pending_wake_source", "wake")
+                    if wake_ts is None:
+                        return
+                    latency_ms = (time.monotonic() - wake_ts) * 1000.0
+                    metrics.record_wake_latency(source, latency_ms, fired=True)
+                    log_turn(
+                        tid,
+                        "WAKE_LAT",
+                        f"source={source} wake_to_earcon={latency_ms:.0f}ms",
+                    )
+                    self._pending_wake_ts = None
+
+                await self.tts.play_wake_ack(on_first_audio=_note_first_audio)
                 await self.tts.wait_until_drained(timeout=4.0)
         except asyncio.CancelledError:
             enter_followup = False
@@ -596,6 +621,12 @@ class Orchestrator:
                 f"cause={cause.value} seg_sec={len(audio) / float(SAMPLE_RATE):.2f}",
             )
             text, stt_reason = await asyncio.to_thread(transcribe_segment_with_meta, audio, tid, cause)
+            # Cloud-without-wake audit: this is the only place audio leaves the
+            # machine, so the counter lives here rather than in the DSP.  A wake
+            # match is either a wake-opened capture or a FOLLOWUP turn (the user
+            # is already mid-conversation); anything else is a policy violation.
+            if cause in (metrics.UploadCause.IDLE_VAD, metrics.UploadCause.SLEEP_VAD):
+                metrics.record_cloud_without_wake(cause.value, len(audio) / float(SAMPLE_RATE))
             if not text:
                 if stt_reason is not None:
                     log_turn(tid, "STT", f"No transcript (reason={stt_reason.value})")
