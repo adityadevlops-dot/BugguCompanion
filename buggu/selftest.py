@@ -4,6 +4,7 @@ import asyncio
 import re
 import sys
 import time
+from pathlib import Path
 
 import numpy as np
 import sounddevice as sd
@@ -46,6 +47,38 @@ def _whisper_model_available(model_name: str) -> bool:
         return False
 
 
+def _required_models() -> list[tuple[str, Path]]:
+    """Every weight file the app looks for, with the name a human recognises.
+
+    Kept in one place so the self-test can say *which* model is missing instead
+    of the generic "model missing" that took a support round-trip to debug.
+    """
+    from .speaker_embed import DEFAULT_MODEL_PATH as WESPEAKER_PATH
+
+    return [
+        ("Silero VAD", Path(config.SILERO_VAD_PATH)),
+        ("face_landmarker", Path(config.FACE_LANDMARKER_PATH)),
+        ("efficientdet_lite0", Path(config.EFFICIENTDET_LITE0_PATH)),
+        ("hand_landmarker", Path(config.HAND_LANDMARKER_PATH)),
+        ("YOLOX nano (phone detector)", Path(config.VISION_ONNX_MODEL_PATH)),
+        ("WeSpeaker speaker model", Path(WESPEAKER_PATH)),
+    ]
+
+
+def _missing_models() -> tuple[list[str], list[str]]:
+    """Return (missing_required, missing_optional) model file names.
+
+    Silero is required for the audio pipeline to work at all; the rest degrade a
+    feature rather than break launch, but the user still deserves to be told.
+    """
+    required, optional = [], []
+    for name, path in _required_models():
+        if path.exists():
+            continue
+        (required if name == "Silero VAD" else optional).append(f"{name} ({path.name})")
+    return required, optional
+
+
 def run_selftest() -> int:
     results: list[tuple[str, str, str]] = []
 
@@ -66,20 +99,30 @@ def run_selftest() -> int:
         f"Python {sys.version.split()[0]}, all {len(pkgs)} pkgs OK" if not missing else "; ".join(missing),
     ))
 
-    # 2. Config & keys
+    # 2. Config, keys & model files
     cfg_issues = []
     if not config.GROQ_API_KEY:
         cfg_issues.append("GROQ_API_KEY missing")
-    if not config.SILERO_VAD_PATH.exists():
-        cfg_issues.append("silero_vad.onnx missing")
     if not config.PICOVOICE_ACCESS_KEY and config.WAKE_ENGINE == "porcupine":
         cfg_issues.append("PICOVOICE_ACCESS_KEY missing while BUGGU_WAKE_ENGINE=porcupine")
     if config.WAKE_ENGINE == "whisper" and not _whisper_model_available(config.WAKE_WHISPER_MODEL):
         cfg_issues.append(f"offline wake model '{config.WAKE_WHISPER_MODEL}' not downloaded")
+
+    missing_required, missing_optional = _missing_models()
+    if missing_required:
+        cfg_issues.extend(f"missing model: {name}" for name in missing_required)
+    if missing_optional:
+        cfg_issues.extend(f"missing model: {name}" for name in missing_optional)
+
+    models_ok = not missing_required
     results.append((
-        "2. Config / Keys",
-        "PASS" if config.GROQ_API_KEY and config.SILERO_VAD_PATH.exists() else "FAIL",
-        "GROQ+Silero OK" + (f"; Warn: {', '.join(cfg_issues)}" if cfg_issues else ""),
+        "2. Config / Models",
+        "PASS" if config.GROQ_API_KEY and models_ok else "FAIL",
+        (
+            f"GROQ OK, all {len(_required_models())} model files present"
+            if config.GROQ_API_KEY and models_ok and not missing_optional
+            else "; ".join(cfg_issues) or "OK"
+        ),
     ))
 
     # 3. Mic input & frames/sec

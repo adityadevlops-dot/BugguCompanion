@@ -1,15 +1,73 @@
-groq>=0.11.0
-google-genai>=1.0.0
-python-dotenv>=1.0.1
+# ---------------------------------------------------------------------------
+# Buggu — RUNTIME dependencies only.
+#
+# Install:  pip install -r requirements.txt
+# Dev/test extras (pytest + tooling) live in requirements-dev.txt.
+#
+# Model weights are NOT pip packages. After installing, run:
+#     python tools/fetch_models.py
+# The wake word also needs faster-whisper base.en (~138 MB); see
+# docs/MIGRATION.md and docs/PREREQUISITES.md.
+# ---------------------------------------------------------------------------
+
+# --- LLM / STT / TTS providers ---------------------------------------------
+# The router talks to every provider through the OpenAI-compatible client
+# (see providers.yaml), so `openai` + `httpx` are the real transport deps.
+# `deepgram` and `groq` are reached over plain HTTP, not their SDKs.
+openai>=1.0.0            # OpenAI-compatible client for Groq/Cerebras/OpenRouter/Gemini
+httpx>=0.27.0            # STT REST client + transport retries
 edge-tts>=6.1.12
-pygame>=2.6.0
+
+# --- Audio capture, resampling, playback -----------------------------------
 sounddevice>=0.5.0
+soxr>=0.3.0             # WASAPI fallback resampler (audio_in.py, loopback.py)
+miniaudio>=1.59         # PCM decode for TTS playback
+pyaudiowpatch>=0.2.12   # WASAPI loopback capture reference
+pycaw>=20240210         # system volume / ducking
+av>=12.0.0              # PyAV: decodes STT audio frames (stt.py)
+livekit>=0.17.0         # WebRTC AEC3 echo canceller (aec.py)
+
+# --- Speech: VAD, wake word, speaker verification --------------------------
+onnxruntime>=1.17.0     # Silero VAD, WeSpeaker, YOLOX
+faster-whisper>=1.0.0   # offline "Buggu" wake gate (base.en)
 numpy>=2.0.0
-PySide6>=6.8.0
+
+# --- Vision / Study Mode ---------------------------------------------------
 opencv-python>=4.10.0,<5.0.0
+mediapipe>=0.10.14
+pillow>=10.4.0
+
+# --- Desktop control / Windows integration --------------------------------
+PySide6>=6.8.0
 pyautogui>=0.9.54
 pyperclip>=1.9.0
 pygetwindow>=0.0.9
-psutil>=6.0.0
-pillow>=10.4.0
+mss>=9.0.1              # screen capture for OCR
+uiautomation>=2.0.20    # WhatsApp/Meet/Spotify UI automation
+pywin32>=306            # win32api/win32gui/win32com/DPAPI
+comtypes>=1.2.0         # pycaw + UIA COM plumbing
+winrt-Windows.Media.Control>=2.0.0
+winrt-Windows.Media.Ocr>=2.0.0
+winrt-Windows.Graphics.Imaging>=2.0.0
+winrt-Windows.Storage.Streams>=2.0.0
+winrt-Windows.Foundation>=2.0.0
+winrt-Windows.Foundation.Collections>=2.0.0
+winrt-Windows.Globalization>=2.0.0
+winrt-runtime>=2.0.0
+
+# --- Search / browser automation ------------------------------------------
 playwright>=1.48.0
+yt-dlp>=2024.8.6        # YouTube search when no YOUTUBE_API_KEY is set
+requests>=2.31.0
+
+# --- Local memory / matching ----------------------------------------------
+sqlite-vec>=0.1.6       # vector table in the encrypted SQLite DB
+fastembed>=0.3.0        # fact embeddings
+rapidfuzz>=3.6.0        # Hinglish + UI label matching
+PyYAML>=6.0
+python-dotenv>=1.0.1
+keyring>=24.3.0         # Windows Credential Manager
+cryptography>=42.0.0    # Fernet for the voiceprint / DB values
+pydantic>=2.6.0
+psutil>=6.0.0
+send2trash>=1.8.2       # reversible delete_file

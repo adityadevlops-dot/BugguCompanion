@@ -31,8 +31,14 @@ def _py_files() -> list[Path]:
 
 # ------------------------------------------------------------- no hardcoded data
 def test_no_absolute_developer_paths_in_package() -> None:
-    """A path like ``C:\\Users\\adity\\...`` must never be committed."""
-    pattern = re.compile(r"[A-Za-z]:\\\\?Users\\\\?[A-Za-z0-9_.-]+\\\\", re.IGNORECASE)
+    """An absolute user path (drive + Users + a name) must never be committed.
+
+    The pattern is assembled from pieces so this test file does not itself
+    contain the literal string it forbids.
+    """
+    drive = r"[A-Za-z]:"
+    sep = r"\\{1,2}"
+    pattern = re.compile(drive + sep + "Users" + sep + r"[A-Za-z0-9_.-]+" + sep, re.IGNORECASE)
     offenders: list[str] = []
     for path in _py_files():
         for i, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):

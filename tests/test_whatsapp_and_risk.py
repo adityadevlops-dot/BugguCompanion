@@ -41,18 +41,23 @@ def main() -> None:
     assert res_wa_unconfirmed.startswith("CONFIRM_REQUIRED:")
 
     # 4. Test outbound_destructive confirmation gate on delete_file (confirmed=False)
+    # Use a temp directory: the old version wrote into one developer's absolute
+    # path, which does not exist on any other machine.
+    import tempfile
     from pathlib import Path
-    dummy_file = Path(r"C:\Users\adity\.gemini\antigravity\scratch\buggu\data\__dummy_del_test.txt")
-    dummy_file.write_text("dummy", encoding="utf-8")
-    try:
-        res_del_unconfirmed = tools.execute_tool(
-            "delete_file",
-            {"path": str(dummy_file), "confirmed": False},
-        )
-        print("DELETE_UNCONFIRMED:", res_del_unconfirmed)
-        assert res_del_unconfirmed.startswith("CONFIRM_REQUIRED:")
-    finally:
-        dummy_file.unlink(missing_ok=True)
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        dummy_file = Path(tmpdir) / "__dummy_del_test.txt"
+        dummy_file.write_text("dummy", encoding="utf-8")
+        try:
+            res_del_unconfirmed = tools.execute_tool(
+                "delete_file",
+                {"path": str(dummy_file), "confirmed": False},
+            )
+            print("DELETE_UNCONFIRMED:", res_del_unconfirmed)
+            assert res_del_unconfirmed.startswith("CONFIRM_REQUIRED:")
+        finally:
+            dummy_file.unlink(missing_ok=True)
 
     # 5. Verify Brave CDP localhost check (does not kill user's normal Brave)
     cdp_alive = browser_ctrl._cdp_alive()

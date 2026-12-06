@@ -3,12 +3,15 @@
 This measures *router recall* — for each real Hinglish command, is the tool the
 LLM would need present in the pruned subset `_select_relevant_tools` sends?
 A missing tool is unrecoverable: the model cannot call what it cannot see.
-Also reports how much of the 51-tool schema list is dropped (token cost).
+Also reports how much of the tool schema list is dropped (token cost).
 """
 
 import sys
+from pathlib import Path
 
-sys.path.insert(0, r"C:\Users\adity\OneDrive\Desktop\buggu")
+# Resolve the project root from this file's location, so the tool works wherever
+# the repository lives (it used to hardcode one developer's absolute path).
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from buggu.llm import ALL_TOOLS, _select_relevant_tools
 

@@ -168,13 +168,20 @@ BRAVE_CDP_PORT = 9222
 BRAVE_CDP_PROFILE_DIR = DATA_DIR / "brave_cdp_profile"
 BRAVE_CDP_PROFILE_DIR.mkdir(parents=True, exist_ok=True)
 YOUTUBE_API_KEY = os.getenv("YOUTUBE_API_KEY", "").strip()
+
+# Directories `read_file` / `find_files` / `delete_file` may touch. Everything is
+# a Windows known-folder lookup or user-home-derived — never a hardcoded user
+# path, so the project can move between machines and out of OneDrive without
+# changing which directories are allowed.
 ALLOWED_FILE_ROOTS = [
     Path.home() / "Desktop",
     Path.home() / "Documents",
     Path.home() / "Downloads",
     Path.home() / "Pictures",
     Path.home() / "Videos",
-    Path(r"C:\Users\adity\.gemini\antigravity\scratch"),
+    # Agent scratch workspace. Kept because the shipped config allowed it; the
+    # path is derived from the user profile instead of naming one person.
+    Path.home() / ".gemini" / "antigravity" / "scratch",
 ]
 
 # Proactive, Vision & Screen Safety Settings

@@ -1,0 +1,22 @@
+# ---------------------------------------------------------------------------
+# Buggu — DEVELOPMENT / TEST dependencies.
+#
+# Install on top of the runtime set:
+#     pip install -r requirements.txt -r requirements-dev.txt
+#
+# Nothing here is imported by the app at runtime.
+# ---------------------------------------------------------------------------
+
+# --- Test runner ------------------------------------------------------------
+pytest>=8.0.0
+pytest-timeout>=2.3.0
+
+# --- Extra voices for the speaker / quality-gate live suites ---------------
+# The live speaker tests need SAPI voices beyond the stock David/Zira. pyttsx3
+# drives them; without it those two suites are excluded, not silently skipped.
+pyttsx3>=2.90
+
+# --- Tooling / diagnostics -------------------------------------------------
+# The project ships its own AST undefined-name checker instead of a linter, so
+# ruff/flake8 are intentionally NOT required. Add one locally if you prefer.
+ipython>=8.0.0          # handy for probing buggu.* by hand
