@@ -36,6 +36,26 @@ def main() -> None:
     if "--simulate-study" in sys.argv:
         from buggu.study.simulator import run_simulation
         sys.exit(run_simulation())
+    if "--housekeep" in sys.argv:
+        from buggu import housekeeping
+
+        days = housekeeping.retention_days()
+        dry = "--apply" not in sys.argv
+        deleted, failed = housekeeping.prune_logs(config.DATA_DIR, days=days, dry_run=dry)
+        print(housekeeping.format_report(deleted, failed, dry))
+        if dry:
+            print("\nRun with --housekeep --apply to delete these files.")
+        sys.exit(1 if failed else 0)
+    if "--scrub-logs" in sys.argv:
+        from buggu import log_hygiene
+
+        secrets = log_hygiene.load_known_secrets()
+        reports = log_hygiene.scan_paths(log_hygiene.log_files(config.LOGS_DIR), secrets)
+        dirty = [r for r in reports if r.has_sensitive]
+        print(f"scanned {len(reports)} log file(s); {len(dirty)} contain secrets or phones")
+        for r in dirty:
+            print(f"  {r.path}")
+        sys.exit(1 if dirty else 0)
 
     # Single-instance guard so two Buggu processes never fight over the mic.
     # BUGGU_INSTANCE_NAME lets a test harness run a second, isolated instance.

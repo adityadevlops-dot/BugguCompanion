@@ -98,3 +98,15 @@ python tools/fetch_models.py --check
 
 `--selftest` prints one line per layer and names any missing model file. `--check`
 verifies digests without touching the network.
+
+## 7. Optional security maintenance
+
+```powershell
+python tools/scrub_logs.py              # scan logs for leaked keys and PII (read-only)
+python tools/scrub_logs.py --list       # name files that should be deleted
+python main.py --housekeep              # show logs older than the retention window
+python main.py --housekeep --apply      # delete them (data directory only)
+```
+
+Log retention defaults to 7 days (`BUGGU_LOG_RETENTION_DAYS` overrides it).
+See `docs/SECRETS_NOTES.md` for when a finding means a key must be rotated.

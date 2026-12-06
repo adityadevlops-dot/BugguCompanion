@@ -263,6 +263,30 @@ def run_selftest() -> int:
     except Exception as exc:
         results.append(("10. Pytest", "FAIL", str(exc)))
 
+    # 11. Log hygiene: secrets/PII in today's own log.
+    #     Runs before pytest on purpose: pytest appends to the same log, and a
+    #     check that inspects a file it just wrote is checking itself.
+    try:
+        from pathlib import Path
+
+        from . import log_hygiene
+
+        today = Path(config.STATE_LOG_PATH).with_name(
+            Path(config.STATE_LOG_PATH).stem + "_" + time.strftime("%Y-%m-%d") + ".log"
+        )
+        target = today if today.exists() else Path(config.STATE_LOG_PATH)
+        secrets = log_hygiene.load_known_secrets()
+        if not target.exists():
+            results.append(("11. Log Secrets", "PASS", "no log file yet; nothing to scan"))
+        else:
+            report = log_hygiene.scan_file(target, secrets)
+            detail = f"{target.name}: keys={report.secret_hits} phones={report.phone}"
+            if report.transcripts_non_wake:
+                detail += f" speech={report.transcripts_non_wake}"
+            results.append(("11. Log Secrets", "PASS" if report.blocking_hits == 0 else "FAIL", detail))
+    except Exception as exc:
+        results.append(("11. Log Secrets", "FAIL", str(exc)))
+
     print("\n=== BUGGU SELF-TEST RESULTS ===")
     print(f"{'Layer':<18} | {'Status':<6} | Detail")
     print("-" * 78)
