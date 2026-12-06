@@ -1,0 +1,69 @@
+{
+  "generated_at": "2026-12-06T23:02:34",
+  "machine": {
+    "python": "3.13.12",
+    "cpu": 16
+  },
+  "engine": "whisper:base.en",
+  "cpu_threads": 0,
+  "silence_end_sec": 0.55,
+  "results": [
+    {
+      "condition": "silence",
+      "audio_sec": 30.0,
+      "wall_sec": 30.0,
+      "realtime_factor": 1.0,
+      "cpu_pct_process": 1.5,
+      "frames": 937,
+      "decodes": 0,
+      "segments_submitted": 0,
+      "segments_skipped": 937,
+      "segments_per_hour": 0.0,
+      "decode_ms_mean": 0.0,
+      "decode_ms_p50": 0.0,
+      "decode_ms_p95": 0.0,
+      "decode_ms_max": 0.0,
+      "fires": 0,
+      "cpu_threads": 0,
+      "silence_end_sec": 0.55
+    },
+    {
+      "condition": "speech",
+      "audio_sec": 30.0,
+      "wall_sec": 30.0,
+      "realtime_factor": 1.0,
+      "cpu_pct_process": 64.2,
+      "frames": 937,
+      "decodes": 5,
+      "segments_submitted": 5,
+      "segments_skipped": 86,
+      "segments_per_hour": 600.3,
+      "decode_ms_mean": 772.1,
+      "decode_ms_p50": 785.9,
+      "decode_ms_p95": 817.6,
+      "decode_ms_max": 817.6,
+      "fires": 0,
+      "cpu_threads": 0,
+      "silence_end_sec": 0.55
+    },
+    {
+      "condition": "youtube",
+      "audio_sec": 30.0,
+      "wall_sec": 30.0,
+      "realtime_factor": 1.0,
+      "cpu_pct_process": 66.1,
+      "frames": 937,
+      "decodes": 5,
+      "segments_submitted": 5,
+      "segments_skipped": 131,
+      "segments_per_hour": 600.3,
+      "decode_ms_mean": 807.8,
+      "decode_ms_p50": 794.1,
+      "decode_ms_p95": 856.3,
+      "decode_ms_max": 856.3,
+      "fires": 0,
+      "cpu_threads": 0,
+      "silence_end_sec": 0.55
+    }
+  ]
+}
