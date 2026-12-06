@@ -703,3 +703,45 @@ Ordered backlog:
 6. Remove `sherpa_onnx`, `data/models/kws/` (19.2 MB) and, if the record is no longer useful, `buggu/wake/vosk_gate.py`.
 7. Optional: capture a larger, real phone image set so the 1.00 recall figure
    becomes an estimate rather than an anecdote.
+
+---
+
+## 10. Addendum: hygiene changes after this report
+
+Written after the report, so the body above stays as the historical record of
+what was measured. Item numbers refer to the "Next moves" list above.
+
+**Item 3 (version control) — done.** `git init` was run inside the project, not
+at `C:\`. `git rev-parse --show-toplevel` now answers
+`C:/Users/adity/OneDrive/Desktop/buggu`, `git status` reports a clean tree, and
+it no longer walks the user profile (zero `Permission denied` lines). The single
+baseline commit is `06d8a67`; see `docs/GIT_CLEANUP.md` for the verification of
+the stray `C:\.git` and the commands to remove it.
+
+**Item 4 (DPAPI backups) — deliberately not acted on.** Both
+`data/.env.keyring_backup.dpapi` and `data/.db_key.dpapi` are still present.
+They are machine + user bound and now gitignored; whether to keep them is the
+owner's decision, not a refactor side effect.
+
+**Item 5 (prerequisite + stale notice) — half done.** `faster-whisper base.en`
+is now documented in `docs/PREREQUISITES.md` and enforced by
+`tools/fetch_models.py` (SHA-256 `2a166925…e2ef`, 145,216,508 bytes), and the
+self-test names it on layer 5. The stale `main.py` startup notice was **not**
+changed — that is a behaviour change, and this pass was hygiene only.
+
+**Item 6 (dead weight) — done, with one deviation.** `sherpa_onnx` is gone from
+the environment notes and never appears in `requirements.txt`;
+`data/models/kws/` (15 files, 20,126,636 bytes) was deleted; and
+`buggu/wake/vosk_gate.py` was **deleted rather than kept**. The reasoning is
+recorded in `docs/DECISIONS.md` instead: a gate that never matched is a trap,
+and the measurement that killed it is the thing worth keeping, not the dead
+class. `vosk` was dropped from requirements at the same time.
+
+**Not done in this pass:** `data/models/vosk/` (70.9 MB) is unused by every code
+path but is still on disk. Deleting 70 MB of data is the owner's call.
+
+**Verification after the changes** (real output, 2026-12-06):
+`pytest tests` → 314 passed, 22 deselected, 25 subtests;
+`check_undefined_names` → 0 findings across 58 files;
+`audit_secret_egress` → 0 plaintext hits, 512 `enc:` values;
+`main.py --selftest` → 10/10 PASS.
