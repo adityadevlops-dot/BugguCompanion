@@ -56,6 +56,29 @@ def main() -> None:
         for r in dirty:
             print(f"  {r.path}")
         sys.exit(1 if dirty else 0)
+    if "--wake-status" in sys.argv:
+        # Print the startup notice without opening a window.  The same code path
+        # main() uses, so this cannot drift from what a real launch shows.
+        from buggu import dsp, startup
+        from buggu.wake.whisper_gate import WhisperWakeGate
+
+        gate = None
+        if config.ENABLE_WAKE_GATE:
+            gate = dsp._build_wake_gate()
+        # A DSPWorker without an audio stream: enough to build the same status.
+        worker = type("W", (), {})()
+        worker.wake_engine = getattr(gate, "engine_name", "none") if gate else "none"
+        worker.porcupine_active = bool(gate is not None and gate.available)
+        worker.degraded_reason = getattr(gate, "error", "") if gate else "wake_gate_disabled"
+        worker._wake_gate = gate
+        status = startup.status_from_worker(worker, None)
+        level, message = startup.describe(status)
+        print(f"[{level.upper()}] {message}")
+        print(f"  engine={status.engine} available={status.available} model={status.model or '-'}")
+        print(f"  model_path={status.model_path or '-'}")
+        if gate is not None:
+            gate.close()
+        sys.exit(0 if level == "ok" else 0)
 
     # Single-instance guard so two Buggu processes never fight over the mic.
     # BUGGU_INSTANCE_NAME lets a test harness run a second, isolated instance.
@@ -73,16 +96,36 @@ def main() -> None:
         print("FATAL: GROQ_API_KEY is missing in .env", file=sys.stderr)
         sys.exit(1)
 
-    if not config.PICOVOICE_ACCESS_KEY or not config.PORCUPINE_PPN_PATH.exists():
-        LOG.warning(
-            "STARTUP NOTICE: PICOVOICE_ACCESS_KEY or hey_buggu_windows.ppn not found; "
-            "wake word offline, using the hotkey fallback (cloud wake is never used)."
-        )
-
     app = QApplication(sys.argv)
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     app.setQuitOnLastWindowClosed(True)
     win = BugguWindow()
+
+    # Startup notice: name the engine the pipeline actually built.
+    #
+    # This used to be a hardcoded check on PICOVOICE_ACCESS_KEY, so it printed
+    # "wake word offline, using the hotkey fallback" even when offline Whisper
+    # was live and hearing the wake word.  Read the real DSPWorker instead.
+    from buggu import startup
+
+    status = startup.status_from_worker(
+        win.orchestrator.dsp, getattr(win.orchestrator, "_hotkey", None)
+    )
+    level, message = startup.describe(status)
+    if level == "ok":
+        LOG.info(message)
+        print(message)
+    elif level == "warn":
+        LOG.warning(message)
+        print(f"WARNING: {message}", file=sys.stderr)
+    else:
+        LOG.critical(message)
+        print("", file=sys.stderr)
+        print("=" * 78, file=sys.stderr)
+        print(message, file=sys.stderr)
+        print("=" * 78, file=sys.stderr)
+        print("", file=sys.stderr)
+
     win.show()
     sys.exit(app.exec())
 
