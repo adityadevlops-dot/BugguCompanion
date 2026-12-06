@@ -1,0 +1,115 @@
+# ---------------------------------------------------------------------------
+# Buggu — repository hygiene
+#
+# Rule of thumb: anything that is a secret, a machine-local artefact, a
+# downloaded model, or a by-product of running the app is NOT committed.
+# A fresh clone plus tools/fetch_models.py must be enough to run the project.
+# ---------------------------------------------------------------------------
+
+# --- Python virtual environment --------------------------------------------
+venv/
+.venv/
+env/
+ENV/
+*.egg-info/
+.python-version
+
+# --- Bytecode / caches ------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# --- Application data: databases, voiceprint, caches, secrets ---------------
+# Everything here is per-machine: the encrypted DB, the DPAPI-bound key
+# copies, the enrolled voiceprint, cached app/PWA lists, the Brave CDP profile.
+#
+# NOTE: git cannot re-include a file inside an excluded *directory*, so the
+# rules below ignore the contents rather than the directory itself. That is the
+# only way to keep data/models/README.md while dropping the weights.
+data/*
+!data/models/
+data/models/*
+!data/models/README.md
+
+# Belt and braces for anything that might live outside data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*_memory.db
+user_voiceprint.json
+user_voiceprint.npy
+*.dpapi
+*.keyring_backup*
+
+# --- Logs -------------------------------------------------------------------
+logs/
+*.log
+
+# --- Model weight files (downloaded by tools/fetch_models.py) --------------
+*.onnx
+*.onnx_data
+*.tflite
+*.task
+*.ppn
+*.mlmodel
+*.gguf
+*.bin
+*.pt
+*.pth
+*.safetensors
+# Hugging Face / faster-whisper caches sometimes land inside the repo
+models--*/
+hub/
+
+# --- Secrets and environment -------------------------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets.json
+credentials.json
+# Windows DPAPI blobs are machine+user bound; never portable, never committed
+*.dpapi
+
+# --- Audio / media artefacts -------------------------------------------------
+*.wav
+*.mp3
+*.ogg
+*.flac
+*.m4a
+*.mp4
+*.webm
+
+# --- Generated docs artefacts ------------------------------------------------
+docs/*.local.md
+
+# --- Editor / OS noise -------------------------------------------------------
+.vscode/
+.idea/
+*.swp
+*~
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# --- Local scratch -----------------------------------------------------------
+tmp/
+scratch/
+*.bak
+study_plan.txt
+study_plan.txt.bak
+
+# --- Tool probe output (generated, reproducible by re-running the tool) ------
+tools/_out/

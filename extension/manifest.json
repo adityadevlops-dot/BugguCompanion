@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "Buggu PWA Bridge",
+  "version": "1.1.0",
+  "description": "Localhost WebSocket bridge for Buggu AI to control YouTube and Spotify PWAs/tabs and emit Study Mode tab signals.",
+  "permissions": [
+    "storage",
+    "alarms",
+    "webNavigation"
+  ],
+  "optional_permissions": [
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://www.youtube.com/*",
+    "https://open.spotify.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://open.spotify.com/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "options_page": "options.html"
+}

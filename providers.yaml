@@ -1,0 +1,86 @@
+router:
+  connect_timeout_sec: 1.5
+  read_timeout_sec: 10.0
+  hedge_delay_sec: 1.2
+  failure_threshold: 2
+  cooldown_sec: 30.0
+  keepalive_ping_sec: 30.0
+
+tts:
+  provider: edge_tts
+  deepgram_model: aura-2-thalia-en
+  edge_voice: en-IN-NeerjaExpressiveNeural
+  fallback: edge_tts
+  # Play MP3 as it arrives instead of buffering the whole clip first.
+  # Measured: first audio 1.0 s -> 0.35 s for a short sentence.
+  stream_edge_tts: true
+
+vision:
+  provider: gemini
+  base_url: https://generativelanguage.googleapis.com/v1beta/openai/
+  api_key_env: GEMINI_API_KEY
+  model: gemini-flash-latest
+  enabled: true
+
+llm_providers:
+  - name: groq-fast
+    base_url: https://api.groq.com/openai/v1
+    api_key_env: GROQ_API_KEY
+    model: openai/gpt-oss-20b
+    reasoning_effort: low
+    enabled: true
+
+  - name: groq
+    base_url: https://api.groq.com/openai/v1
+    api_key_env: GROQ_API_KEY
+    model: openai/gpt-oss-120b
+    reasoning_effort: low
+    enabled: true
+
+  - name: groq-qwen
+    base_url: https://api.groq.com/openai/v1
+    api_key_env: GROQ_API_KEY
+    model: qwen/qwen3.8-27b
+    enabled: true
+
+  - name: cerebras
+    base_url: https://api.cerebras.ai/v1
+    api_key_env: CEREBRAS_API_KEY
+    model: llama-3.3-70b
+    enabled: true
+
+  - name: gemini
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai/
+    api_key_env: GEMINI_API_KEY
+    model: gemini-flash-latest
+    enabled: true
+
+stt_providers:
+  - name: deepgram
+    type: deepgram
+    base_url: https://api.deepgram.com/v1/listen
+    ws_url: wss://api.deepgram.com/v1/listen
+    api_key_env: DEEPGRAM_API_KEY
+    model: nova-3
+    # Phase 10: `multi` was measured returning the WRONG language on Hinglish
+    # speech (Telugu/Gujarati script), and once inverted meaning ("turn up the
+    # volume" -> "turn off the volume").  `hi` scored 12/12 across a mixed
+    # English+Hinglish suite with 0 wrong-script results, in a single call, so it
+    # is the primary now.  Change back to `multi` only with new measurements;
+    # `stt.py` still repairs drift if this is ever set to multi.
+    language: hi
+    enabled: true
+
+  - name: groq-turbo
+    type: openai
+    base_url: https://api.groq.com/openai/v1
+    api_key_env: GROQ_API_KEY
+    model: whisper-large-v3-turbo
+    enabled: true
+
+  - name: groq-v3
+    type: openai
+    base_url: https://api.groq.com/openai/v1
+    api_key_env: GROQ_API_KEY
+    model: whisper-large-v3
+    enabled: true
